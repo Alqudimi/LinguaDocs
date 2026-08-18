@@ -1,6 +1,7 @@
 import logging
 from typing import List, Dict, Optional
 import asyncio
+import copy
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -177,7 +178,9 @@ class TranslationEngine:
             if parsed_content.get("status") != "success":
                 return {"status": "error", "message": "Invalid parsed content"}
             
-            translatable_blocks = parsed_content.get("translatable_blocks", [])
+            translatable_blocks = copy.deepcopy(
+                parsed_content.get("translatable_blocks", [])
+            )
             texts = [block["content"] for block in translatable_blocks]
             
             if not texts:
