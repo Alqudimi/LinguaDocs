@@ -131,6 +131,9 @@ async def fetch_documentation(request: FetchRequest, background_tasks: Backgroun
             }
             raise HTTPException(status_code=500, detail=result.get("message"))
             
+    except HTTPException:
+        # Re-raise validation errors with their intended status codes
+        raise
     except Exception as e:
         logger.error(f"Fetch error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -177,6 +180,9 @@ async def parse_documentation(request: ParseRequest):
             "parsed_count": len(parsed_results)
         }
         
+    except HTTPException:
+        # Re-raise validation errors with their intended status codes
+        raise
     except Exception as e:
         logger.error(f"Parse error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -235,6 +241,9 @@ async def translate_documentation(request: TranslateRequest):
             "target_lang": request.target_lang
         }
         
+    except HTTPException:
+        # Re-raise validation errors with their intended status codes
+        raise
     except Exception as e:
         logger.error(f"Translation error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -290,6 +299,9 @@ async def build_site(request: BuildRequest):
             "package_result": package_result
         }
         
+    except HTTPException:
+        # Re-raise validation errors with their intended status codes
+        raise
     except Exception as e:
         logger.error(f"Build error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
