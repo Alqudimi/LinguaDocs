@@ -316,10 +316,26 @@ async def get_status(project_id: str):
     return processing_status[project_id]
 
 
+ALLOWED_DOWNLOAD_CHARS = set(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-"
+)
+
+
 @app.get("/api/download/{filename}")
 async def download_file(filename: str):
     """Download a generated package"""
-    file_path = Path("downloads") / filename
+    # Reject filenames containing separators or traversal sequences so that
+    # relative/absolute paths cannot escape the downloads directory
+    if not filename or not all(ch in ALLOWED_DOWNLOAD_CHARS for ch in filename):
+        raise HTTPException(status_code=400, detail="Invalid package filename")
+
+    downloads_root = Path("downloads").resolve()
+    file_path = (downloads_root / filename).resolve()
+
+    try:
+        file_path.relative_to(downloads_root)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid package filename")
     
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="File not found")
