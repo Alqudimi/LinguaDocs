@@ -8,6 +8,7 @@ import shutil
 from pathlib import Path
 from typing import List, Dict, Optional
 import logging
+from modules.security_utils import validate_github_repo_url, sanitize_target_path
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -30,9 +31,16 @@ class DocumentationFetcher:
             
         Returns:
             Dict with status and file paths
+            
+        Raises:
+            ValueError: when the URL is not an HTTPS github.com repository or
+            the target path escapes the cloned repository.
         """
+        # Fail fast with a stable reason code instead of cloning an arbitrary
+        # host. Only HTTPS github.com URLs are supported for docs fetching.
+        safe_url = validate_github_repo_url(repo_url)
         try:
-            repo_name = repo_url.rstrip('/').split('/')[-1].replace('.git', '')
+            repo_name = safe_url.rstrip('/').split('/')[-1].replace('.git', '')
             clone_path = self.output_dir / f"repos/{repo_name}"
             
             if clone_path.exists():
@@ -40,11 +48,15 @@ class DocumentationFetcher:
             
             clone_path.parent.mkdir(parents=True, exist_ok=True)
             
-            logger.info(f"Cloning repository: {repo_url}")
-            Repo.clone_from(repo_url, str(clone_path))
+            # Re-validate target_path against the actual clone root so a path
+            # that resolves outside the cloned repository is rejected.
+            safe_target = sanitize_target_path(target_path, clone_path)
             
-            if target_path:
-                docs_path = clone_path / target_path
+            logger.info(f"Cloning repository: {safe_url}")
+            Repo.clone_from(safe_url, str(clone_path))
+            
+            if safe_target:
+                docs_path = clone_path / safe_target
             else:
                 for common_dir in ['docs', 'documentation', 'doc']:
                     potential_path = clone_path / common_dir
@@ -65,6 +77,10 @@ class DocumentationFetcher:
                 "file_count": len(files)
             }
             
+        except ValueError:
+            # Input validation failures are caller-side errors; let them
+            # bubble up so the API layer can map them to HTTP 400.
+            raise
         except Exception as e:
             logger.error(f"Error fetching GitHub repo: {e}")
             return {"status": "error", "message": str(e)}
