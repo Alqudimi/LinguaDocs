@@ -22,7 +22,7 @@ sentencepiece>=0.2.0
 
 # Templating & Markup
 jinja2>=3.1.6
-markdown>=3.9
+markdown>=3.11.4
 python-frontmatter>=1.1.0
 
 # Utilities
