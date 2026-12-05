@@ -24,7 +24,9 @@ class StaticSiteBuilder:
         self.output_dir.mkdir(exist_ok=True, parents=True)
         self.template_dir.mkdir(exist_ok=True, parents=True)
         
-        self.env = Environment(loader=FileSystemLoader(str(self.template_dir)))
+        self.env = Environment(
+            loader=FileSystemLoader(str(self.template_dir)), autoescape=True
+        )
     
     def build_site(self, project_name: str, translated_documents: List[Dict], 
                    target_lang: str, source_lang: str = "en") -> Dict:
@@ -89,21 +91,23 @@ class StaticSiteBuilder:
         """Render a single document to HTML"""
         try:
             template = self.env.get_template("document.html")
-        except:
-            template = Template(self._get_default_document_template())
+        except Exception:
+            template = self.env.from_string(self._get_default_document_template())
         
         translatable_blocks = translated_content.get("translatable_blocks", [])
         code_blocks = translated_content.get("code_blocks", [])
         metadata = translated_content.get("metadata", {})
-        
+        from markupsafe import Markup, escape as _escape
+
         content_html = ""
         for block in translatable_blocks:
             text = block.get("translated_content", block.get("content", ""))
-            content_html += f"<p>{text}</p>\n"
-        
+            content_html += Markup("<p>{}</p>\n").format(_escape(str(text)))
         for code_block in code_blocks:
             code_content = code_block.get("content", "")
-            content_html += f'<pre><code>{code_content}</code></pre>\n'
+            content_html += Markup(
+                "<pre><code>{}</code></pre>\n"
+            ).format(_escape(str(code_content)))
         
         title = metadata.get("title", "Documentation")
         
@@ -119,8 +123,8 @@ class StaticSiteBuilder:
         """Create an index page linking to all documents"""
         try:
             template = self.env.get_template("index.html")
-        except:
-            template = Template(self._get_default_index_template())
+        except Exception:
+            template = self.env.from_string(self._get_default_index_template())
         
         html = template.render(
             project_name=project_name,
@@ -157,7 +161,7 @@ class StaticSiteBuilder:
             <h1>{{ title }}</h1>
         </header>
         <main>
-            {{ content|safe }}
+            {{ content }}
         </main>
         <footer>
             <a href="index.html">← Back to Index</a>
