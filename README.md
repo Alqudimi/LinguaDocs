@@ -177,6 +177,13 @@ The system uses sensible defaults but can be customized:
 - GitHub repositories are cloned locally (ensure adequate disk space)
 - Translation models are downloaded on first use (~300MB per language pair)
 - All processing happens locally - no external API calls for translation
+- Downloaded packages are resolved inside `downloads/`; traversal attempts
+  (e.g. `../`) are rejected with `404` and never expose host files
+- Only HTTPS `github.com` repository URLs are cloned; `git://`, `ssh://`
+  and foreign hosts are rejected with `400`
+- Requested `target_path` values must resolve inside the cloned repository
+- CORS credentials are scoped to an explicit origin allow-list
+- The hardening is locked in by `tests/test_security.py`; run with `pytest tests/`
 
 ## 🐛 Troubleshooting
 

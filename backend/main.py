@@ -13,6 +13,7 @@ from modules.fetcher import DocumentationFetcher
 from modules.parser import ContentParser
 from modules.translator import TranslationEngine
 from modules.builder import StaticSiteBuilder
+from modules.security_utils import safe_download_path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = BASE_DIR / "frontend"
@@ -22,9 +23,16 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Documentation Translation System", version="1.0.0")
 
+# "allow_origins=['*']" combined with "allow_credentials=True" is rejected
+# by browsers for credentialed requests and widens the surface of any
+# credentialed session. Use an explicit origin allow-list so credentials
+# are only exposed to the hosted frontend; extend the list for other
+# trusted frontends.
+ALLOWED_ORIGINS = ["http://localhost:3000", "http://localhost:8080"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -36,6 +44,8 @@ translator = TranslationEngine()
 builder = StaticSiteBuilder()
 
 processing_status = {}
+
+DOWNLOADS_DIR = BASE_DIR / "downloads"
 
 
 class FetchRequest(BaseModel):
@@ -104,7 +114,12 @@ async def fetch_documentation(request: FetchRequest, background_tasks: Backgroun
         }
         
         if request.source_type == "github":
-            result = await fetcher.fetch_github_repo(request.url, request.target_path)
+            try:
+                result = await fetcher.fetch_github_repo(request.url, request.target_path)
+            except ValueError as e:
+                # Input validation failures (hostile URL or path traversal)
+                # are client errors, not server errors.
+                raise HTTPException(status_code=400, detail=str(e))
         elif request.source_type == "website":
             max_pages = request.max_pages if request.max_pages is not None else 50
             result = await fetcher.fetch_website(request.url, max_pages)
@@ -130,7 +145,9 @@ async def fetch_documentation(request: FetchRequest, background_tasks: Backgroun
                 "message": result.get("message", "Unknown error")
             }
             raise HTTPException(status_code=500, detail=result.get("message"))
-            
+    except HTTPException:
+        # Let intentional client/server error responses propagate untouched.
+        raise
     except Exception as e:
         logger.error(f"Fetch error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -306,15 +323,26 @@ async def get_status(project_id: str):
 
 @app.get("/api/download/{filename}")
 async def download_file(filename: str):
-    """Download a generated package"""
-    file_path = Path("downloads") / filename
-    
-    if not file_path.exists():
+    """Download a generated package.
+
+    The requested filename is resolved against the downloads directory and
+    any traversal attempt (e.g. ``../backend/main.py``) is rejected with
+    ``404`` so the endpoint never exposes files outside the package
+    directory.
+    """
+    try:
+        requested = safe_download_path(DOWNLOADS_DIR, filename)
+    except ValueError:
+        # Treat traversal attempts as missing files so we never confirm
+        # whether a forbidden path exists on the host.
         raise HTTPException(status_code=404, detail="File not found")
-    
+
+    if not requested.exists():
+        raise HTTPException(status_code=404, detail="File not found")
+
     return FileResponse(
-        path=str(file_path),
-        filename=filename,
+        path=str(requested),
+        filename=requested.name,
         media_type="application/zip"
     )
 
